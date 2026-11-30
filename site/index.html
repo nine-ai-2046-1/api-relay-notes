@@ -1,0 +1,651 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>把 API 中轉收窄成一支 Worker：api-relay 的取捨、8 個修正與失敗紀錄</title>
+<meta name="description" content="api-relay 專案筆記：純 passthrough、path-prefix 分流、8 個技術文件修正、19 個合約測試與真機探針，講清楚幾時會變開放代理。">
+<!--
+  發布於 GitHub Pages（api-relay-notes）。
+  canonical、og:url 與所有 image URL 均為最終公開的絕對 HTTPS。
+-->
+<link rel="canonical" href="https://nine-ai-2046-1.github.io/api-relay-notes/">
+<meta property="og:title" content="把 API 中轉收窄成一支 Worker：api-relay 的取捨、8 個修正與失敗紀錄">
+<meta property="og:description" content="純 passthrough、path-prefix 分流、8 個技術文件修正、19 個合約測試與真機探針。">
+<meta property="og:type" content="article">
+<meta property="og:url" content="https://nine-ai-2046-1.github.io/api-relay-notes/">
+<meta property="og:image" content="https://nine-ai-2046-1.github.io/api-relay-notes/og-card.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="深藍底白字標題「把 API 中轉收窄成一支 Worker」，右側為筆記頁面截圖。">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="把 API 中轉收窄成一支 Worker：api-relay 的取捨、8 個修正與失敗紀錄">
+<meta name="twitter:description" content="純 passthrough、path-prefix 分流、8 個技術文件修正、19 個合約測試與真機探針。">
+<meta name="twitter:image" content="https://nine-ai-2046-1.github.io/api-relay-notes/og-card.png">
+<meta name="twitter:image:alt" content="深藍底白字標題「把 API 中轉收窄成一支 Worker」，右側為筆記頁面截圖。">
+<style>
+*{box-sizing:border-box}
+html{scroll-behavior:smooth;scroll-padding-top:20px}
+body{margin:0;background:#f2f5f6;color:#203744;font:17px/1.85 system-ui,-apple-system,"Noto Sans TC","PingFang TC",sans-serif}
+a{color:#076d68;text-underline-offset:4px}
+a:hover{color:#b45a1b}
+button,a,summary{-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid #c27c21;outline-offset:4px}
+header,main,footer{max-width:1000px;margin:auto}
+.hero{background:#102d40;color:#f6fbfc;padding:60px 56px 40px;border-radius:0 0 28px 28px}
+.eyebrow{font-size:12px;letter-spacing:.16em;font-weight:750;color:#087c73}
+.hero .eyebrow{color:#7de0c7}
+h1{font-size:clamp(29px,5vw,46px);line-height:1.3;letter-spacing:-.035em;margin:15px 0 24px}
+h1 span{display:block;color:#a3e6d4;font-size:.74em;margin-top:12px;letter-spacing:-.01em}
+.lead{font-size:20px;max-width:720px;color:#d8e5ed;margin:0}
+.meta{font-size:13px;color:#afc6d4;margin-top:18px}
+.choices{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:30px}
+.choices a{color:#fff;border:1px solid #4d7484;border-radius:12px;padding:16px 20px;text-decoration:none;background:#183d50}
+.choices a:hover{border-color:#7de0c7;color:#fff}
+.choices b,.choices span{display:block}
+.choices span{font-size:14px;color:#bfe1e5;margin-top:4px}
+main{padding:20px 40px}
+nav{display:flex;flex-wrap:wrap;gap:9px 18px;padding:18px 10px;border-bottom:1px solid #cfdddf;font-size:14px}
+nav b{margin-right:6px}
+section{margin:28px 0;background:#fff;border:1px solid #dce6e7;border-radius:18px;padding:36px}
+h2{font-size:28px;line-height:1.4;margin:5px 0 22px;letter-spacing:-.025em}
+h3{font-size:20px;margin-top:30px}
+p{margin:14px 0}
+li{margin:12px 0}
+ol,ul{padding-left:25px}
+strong{color:#123f50}
+.small{font-size:14px;color:#536976}
+.tablewrap{max-width:100%;overflow-x:auto;border:1px solid #d7e4e6;border-radius:10px}
+table{border-collapse:collapse;width:100%;min-width:580px;font-size:15px}
+caption{text-align:left;padding:12px 18px;font-weight:bold;background:#edf5f4}
+th,td{text-align:left;vertical-align:top;padding:13px 16px;border-bottom:1px solid #dce6e7}
+thead th{background:#163f50;color:#fff}
+tbody th{white-space:nowrap;background:#f3f7f7}
+.notice{background:#eef8f5;border-left:4px solid #138675;padding:20px 22px;margin:24px 0;border-radius:0 10px 10px 0}
+.notice p{margin-bottom:0}
+.danger{background:#fff7e9;border-color:#c0842d}
+.snippet{margin:20px 0;border:1px solid #315165;border-radius:12px;overflow:hidden;min-width:0;background:#102b3b;color:#e0f2f3}
+.codebar{display:flex;justify-content:space-between;align-items:center;gap:10px;background:#1d4254;padding:10px 14px;font-size:13px}
+.codebar button{border:1px solid #78a8ad;color:#fff;background:#245868;padding:6px 13px;border-radius:6px;font:inherit;cursor:pointer;flex-shrink:0}
+.codebar button:hover{background:#087b72}
+pre{font:14px/1.85 ui-monospace,SFMono-Regular,Consolas,monospace;margin:0;padding:20px;overflow-x:auto;tab-size:2}
+p code,li code,td code{font-size:.85em;background:#eaf1f2;padding:2px 5px;border-radius:4px;overflow-wrap:anywhere}
+pre code{background:none;padding:0;font-size:inherit}
+.closing{margin-top:30px;padding:22px;background:#143d4e;color:white;border-radius:10px}
+.closing p{margin:0}
+.sources{font-size:15px;overflow-wrap:anywhere}
+details{border:1px solid #d7e4e6;border-radius:10px;padding:15px;margin:18px 0}
+summary{cursor:pointer;font-weight:650}
+.checklist{list-style:"✓ ";padding-left:26px}
+.checklist li::marker{color:#087c73}
+footer{text-align:center;padding:25px 25px 50px;color:#5c7180;font-size:13px}
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}
+
+figure.diagram{margin:22px 0 8px;padding:16px 16px 44px;background:#f7fbfb;border:1px solid #d7e4e6;border-radius:12px;position:relative;min-width:0;overflow:hidden}
+figure.diagram svg{display:block;width:100%;height:auto;max-width:100%}
+figcaption{font-size:14px;color:#536976;margin:12px 2px 0;line-height:1.7}
+.replay{position:absolute;right:12px;bottom:10px;border:1px solid #78a8ad;color:#06564f;background:#fff;padding:5px 11px;border-radius:6px;font:13px system-ui,sans-serif;cursor:pointer}
+.replay:hover{background:#eef8f5}
+.d-ws{fill:#f6fbfc}
+.d-teal{fill:#a3e6d4}
+.d-ink{fill:#203744}
+.d-mid{fill:#536976}
+
+/* 動畫：預設完整靜態；只有觸發 .play 時才由 0 播一次，觀察器失效或無 JS 都不會失去內容 */
+html.js .diagram.play .a-step{animation:fadeUp .5s cubic-bezier(.2,.6,.3,1) both;animation-delay:var(--d,0s)}
+html.js .diagram.play .a-fade{animation:fadeIn .6s ease both;animation-delay:var(--d,0s)}
+html.js .diagram.play .a-flow{animation:flow 1.05s ease-out both;animation-delay:var(--d,0s)}
+html.js .diagram.play .a-draw{animation:draw .55s ease-out both;animation-delay:var(--d,0s)}
+@keyframes fadeUp{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+@keyframes flow{from{stroke-dashoffset:140}to{stroke-dashoffset:0}}
+@keyframes draw{from{stroke-dashoffset:120}to{stroke-dashoffset:0}}
+@media(prefers-reduced-motion:reduce){
+  html.js .diagram .a-step{opacity:1;transform:none;animation:none!important}
+  html.js .diagram .a-fade{opacity:1;animation:none!important}
+  html.js .diagram .a-flow{animation:none!important}
+  html.js .diagram .a-draw{animation:none!important;stroke-dashoffset:0}
+}
+
+@media(max-width:650px){
+  body{font-size:16px}
+  .hero{padding:36px 24px;border-radius:0 0 20px 20px}
+  .lead{font-size:18px}
+  .choices{grid-template-columns:1fr}
+  main{padding:10px 12px}
+  section{padding:25px 19px;margin:20px 0}
+  h2{font-size:24px}
+  .notice{padding:16px}
+  pre{padding:15px;font-size:13px}
+  nav{gap:10px 15px}
+  figure.diagram{padding:10px 8px 44px}
+}
+@media print{
+  body{background:#fff;color:#111;font-size:11pt}
+  .hero{background:#fff;color:#111;padding:20px}
+  .hero .eyebrow,h1 span,.lead,.meta{color:#333}
+  main{padding:0}
+  section{border:0;padding:10px 15px;break-inside:auto}
+  .choices,nav,button,footer,.replay{display:none}
+  h2,h3{break-after:avoid}
+  .snippet{color:#111;background:#f5f5f5;border-color:#aaa}
+  .codebar{background:#eee;color:#111}
+  pre{white-space:pre-wrap;overflow-wrap:anywhere}
+  table{min-width:0}
+  thead th{background:#eee;color:#111}
+  a{color:#111}
+  details{display:block}
+  .notice,.closing{background:#f5f5f5;color:#111}
+  .tablewrap{overflow:visible}
+  figure.diagram{border-color:#aaa;background:#fff}
+}
+</style>
+</head>
+<body>
+<header class="hero">
+  <p class="eyebrow">PRACTICAL NOTE · PROJECT LOG</p>
+  <h1>把 API 中轉收窄成一支 Worker<span>api-relay：純轉發、零狀態、fail closed</span></h1>
+  <p class="lead">想幫 agent、CLI 同 script 收窄成一個 base URL？這篇由 Approved spec 同 M1 真機探針出發，講清楚「純」為什麼是設計選擇，以及哪一步不小心就會變成開放代理。</p>
+  <p class="meta">2026-12-01 · 依據 api-relay Approved spec v0.1（2026-11-28）＋ NIN-203／NIN-204 證據 · 發布於 GitHub Pages</p>
+  <div class="choices">
+    <a href="#architecture"><b>01 / 睇架構同路由契約</b><span>一個 URL 形狀、四步解析、五個不變</span></a>
+    <a href="#failures"><b>02 / 睇修正同失敗紀錄</b><span>8 個文件修正、3 個真實踩坑、真機探針</span></a>
+  </div>
+</header>
+
+<main>
+<section id="problem">
+  <h2>使用場景與挑戰</h2>
+  <p><strong>對誰有用：</strong>手上同時打 Poe、OpenAI、Anthropic 幾個上游的人 —— agent runtime、CLI 工具、一次性 script。每個 vendor 一條 base URL，散落在 config、環境變數同 code 裡面；想加一層統一入口，順便留一條可以觀測、可以關掉的通道。</p>
+  <p>最直接的引誘是「順便多做一點」：加 auth、加 cache、加 retry、加 response 改寫。每一樣都合理，但每一樣都會把一條薄薄的 fetch 層，變成一個要維運、要審計、要備份的新系統。</p>
+  <p>而這個專案的硬約束，剛好把選擇收窄到只剩一條路：</p>
+  <div class="tablewrap" tabindex="0" role="region" aria-label="api-relay 的專案約束">
+    <table>
+      <caption>PoC 的四條硬約束</caption>
+      <thead><tr><th scope="col">約束</th><th scope="col">實際情況</th><th scope="col">對設計的影響</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">帳號已有兩支 Worker</th><td><code>github-token-broker</code>、<code>agent-push</code>，各自有 KV／D1 binding</td><td>新 script 必須完全隔離，不可共用 binding</td></tr>
+        <tr><th scope="row">無 zone、無自訂域名</th><td>只用 <code>*.workers.dev</code></td><td>沒有 wildcard，也沒有 zone route 可用</td></tr>
+        <tr><th scope="row">免費額度</th><td>100,000 requests／日、10 ms CPU／request</td><td>不能做 buffering、cache、重試鏈</td></tr>
+        <tr><th scope="row">本機網絡</th><td>到 workers.dev 有間歇 SNI reset／DNS 污染紀錄</td><td>驗證走 GitHub runner 出口，本機只做 <code>wrangler dev</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="notice">
+    <p><strong>所以「純」不是偷懶，是設計選擇：</strong>Worker 不存 key、不做 auth、不改 body、不加 CORS。每加一層功能，blast radius 就大一圏；PoC 階段寧願把功能留給 v0.2 的 ADR。</p>
+  </div>
+</section>
+
+<nav aria-label="文章目錄">
+  <b>閱讀路線</b>
+  <a href="#architecture">架構</a>
+  <a href="#routing">路由契約</a>
+  <a href="#headers">標頭規則</a>
+  <a href="#corrections">八個修正</a>
+  <a href="#probes">真機探針</a>
+  <a href="#failures">失敗紀錄</a>
+  <a href="#security">安全與 fail closed</a>
+  <a href="#run">自己跑一次</a>
+  <a href="#checklist">發布前清單</a>
+  <a href="#sources">來源</a>
+</nav>
+
+<section id="architecture">
+  <h2>架構：只有 host 會變，其餘原封不動</h2>
+  <p>一支 Cloudflare Worker，零狀態、零 runtime 依賴。請求入到之後，<code>new URL(request.url)</code> 拆出 pathname 同 search，第一個 path segment 當成 key 去查 <code>ROUTES</code> 表，查到就組一條新的 upstream URL，然後 <code>fetch</code> 出去，response 原樣 stream 返 client。</p>
+
+  <figure class="diagram" data-anim>
+    <svg viewBox="0 0 920 300" role="img" aria-label="請求由 client 進入 relay，轉去 upstream，再把 response 原樣回傳的流程圖">
+      <title>純轉發的來回路徑</title>
+      <defs>
+        <marker id="ar1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M0 0 L10 5 L0 10 z" fill="#138675"/>
+        </marker>
+        <marker id="ar2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M0 0 L10 5 L0 10 z" fill="#087c73"/>
+        </marker>
+      </defs>
+
+      <g class="a-step" style="--d:.05s">
+        <rect x="36" y="72" width="196" height="116" rx="12" fill="#ffffff" stroke="#cfdddf"/>
+        <text x="134" y="104" text-anchor="middle" class="d-ink" font-size="17" font-weight="700">CLIENT</text>
+        <text x="134" y="130" text-anchor="middle" class="d-mid" font-size="13">agent / CLI / script</text>
+        <text x="134" y="156" text-anchor="middle" class="d-mid" font-size="13">自備 Authorization</text>
+      </g>
+
+      <g class="a-step" style="--d:.45s">
+        <rect x="362" y="72" width="212" height="116" rx="12" fill="#102d40"/>
+        <text x="468" y="104" text-anchor="middle" class="d-ws" font-size="16" font-weight="700">RELAY</text>
+        <text x="468" y="130" text-anchor="middle" class="d-teal" font-size="13">path-prefix resolver</text>
+        <text x="468" y="152" text-anchor="middle" class="d-teal" font-size="13">header 過濾</text>
+        <text x="468" y="174" text-anchor="middle" class="d-teal" font-size="13">零 KV／D1／R2</text>
+      </g>
+
+      <g class="a-step" style="--d:.85s">
+        <rect x="690" y="72" width="196" height="116" rx="12" fill="#ffffff" stroke="#cfdddf"/>
+        <text x="788" y="104" text-anchor="middle" class="d-ink" font-size="17" font-weight="700">UPSTREAM</text>
+        <text x="788" y="130" text-anchor="middle" class="d-mid" font-size="13">api.poe.com</text>
+        <text x="788" y="156" text-anchor="middle" class="d-mid" font-size="13">自己驗 caller 嘅 key</text>
+      </g>
+
+      <path class="a-flow" d="M234 130 L356 130" fill="none" stroke="#138675" stroke-width="2" stroke-dasharray="10 8" marker-end="url(#ar1)" style="--d:.35s"/>
+      <text class="a-fade" x="297" y="112" text-anchor="middle" class="d-mid" font-size="12" style="--d:.4s">① method／path／key</text>
+
+      <path class="a-flow" d="M576 130 L684 130" fill="none" stroke="#138675" stroke-width="2" stroke-dasharray="10 8" marker-end="url(#ar1)" style="--d:.75s"/>
+      <text class="a-fade" x="630" y="112" text-anchor="middle" class="d-mid" font-size="12" style="--d:.8s">② 只換 host</text>
+
+      <path class="a-flow" d="M788 190 L788 236 Q788 248 776 248 L146 248 Q134 248 134 236 L134 192" fill="none" stroke="#087c73" stroke-width="2" stroke-dasharray="10 8" marker-end="url(#ar2)" style="--d:1.15s"/>
+      <text class="a-fade" x="461" y="274" text-anchor="middle" class="d-mid" font-size="13" style="--d:1.2s">③ status／headers／body stream 原樣回傳</text>
+    </svg>
+    <button class="replay" type="button" data-replay>↻ 重播</button>
+    <figcaption>圖一：路徑前綴決定去哪個上游，但 request 本身只被換了 host —— method、path、query、body、caller 的 key 全部照穿。</figcaption>
+  </figure>
+
+  <p>被改動的只有三樣：<strong>目標 host</strong>（由 ROUTES 決定）、<strong>Host 標頭</strong>（改寫成 upstream）、以及<strong>被剝掉的 hop-by-hop 標頭</strong>。其餘全部當作不透明資料。</p>
+</section>
+
+<section id="routing">
+  <h2>路由契約：一個 URL 形狀決定一切</h2>
+  <p>PoC 用 path-prefix，而不是 subdomain。原因很實際：一支 workers.dev script 只有一個固定 hostname，沒有 wildcard、沒有 zone route。原技術文件寫的 <code>poe-api.&lt;domain&gt;</code> 分流，在這個帳號上根本不存在。</p>
+
+  <figure class="diagram" data-anim>
+    <svg viewBox="0 0 920 360" role="img" aria-label="路徑前綴解析示意：/poe 對應 api.poe.com，其餘路徑與 query 原樣接到 upstream">
+      <title>key 只取第一段</title>
+      <defs>
+        <marker id="ar3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+          <path d="M0 0 L10 5 L0 10 z" fill="#138675"/>
+        </marker>
+      </defs>
+
+      <text x="36" y="26" class="d-mid" font-size="12" letter-spacing="1">REQUEST PATH</text>
+
+      <g class="a-step" style="--d:.05s">
+        <rect x="36" y="38" width="96" height="38" rx="8" fill="#eef8f5" stroke="#138675"/>
+        <text x="84" y="63" text-anchor="middle" class="d-ink" font-size="15" font-weight="700">/poe</text>
+        <text x="84" y="96" text-anchor="middle" class="d-mid" font-size="12">key</text>
+      </g>
+      <g class="a-step" style="--d:.2s">
+        <rect x="140" y="38" width="150" height="38" rx="8" fill="#ffffff" stroke="#cfdddf"/>
+        <text x="215" y="63" text-anchor="middle" class="d-ink" font-size="15">/v1/models</text>
+        <text x="215" y="96" text-anchor="middle" class="d-mid" font-size="12">rest path</text>
+      </g>
+      <g class="a-step" style="--d:.35s">
+        <rect x="298" y="38" width="96" height="38" rx="8" fill="#ffffff" stroke="#cfdddf"/>
+        <text x="346" y="63" text-anchor="middle" class="d-ink" font-size="15">?x=1</text>
+        <text x="346" y="96" text-anchor="middle" class="d-mid" font-size="12">search</text>
+      </g>
+
+      <path class="a-flow" fill="none" d="M84 104 L84 146" stroke="#138675" stroke-width="2" stroke-dasharray="9 7" marker-end="url(#ar3)" style="--d:.5s"/>
+
+      <g class="a-step" style="--d:.6s">
+        <rect x="36" y="152" width="330" height="150" rx="10" fill="#ffffff" stroke="#d7e4e6"/>
+        <text x="52" y="176" class="d-mid" font-size="12" letter-spacing="1">ROUTES（env var）</text>
+        <rect x="46" y="188" width="310" height="34" rx="7" fill="#eef8f5" stroke="#138675"/>
+        <text x="58" y="210" class="d-ink" font-size="13" font-weight="700">poe</text>
+        <text x="118" y="210" class="d-mid" font-size="13">→</text>
+        <text x="146" y="210" class="d-ink" font-size="13">api.poe.com</text>
+        <text x="58" y="244" class="d-mid" font-size="13">openai → api.openai.com</text>
+        <text x="58" y="272" class="d-mid" font-size="13">claude → api.anthropic.com</text>
+      </g>
+
+      <path class="a-flow" fill="none" d="M368 226 L456 226" stroke="#138675" stroke-width="2" stroke-dasharray="9 7" marker-end="url(#ar3)" style="--d:1s"/>
+
+      <g class="a-step" style="--d:1.2s">
+        <rect x="464" y="182" width="420" height="90" rx="10" fill="#102d40"/>
+        <text x="482" y="206" class="d-bright" font-size="12" letter-spacing="1">UPSTREAM URL</text>
+        <text x="482" y="238" class="d-ws" font-size="14">https://api.poe.com</text>
+        <text x="622" y="238" class="d-ws" font-size="14">/v1/models?x=1</text>
+      </g>
+
+      <text class="a-fade" x="36" y="336" class="d-mid" font-size="13" style="--d:1.4s">第一個 segment 只做查表，不會出現在 upstream 路徑；其餘 path 與 query 一個字都不改。</text>
+    </svg>
+    <button class="replay" type="button" data-replay>↻ 重播</button>
+    <figcaption>圖二：resolver 的唯一工作，是把第一段當成 key 查表，再把剩下的 path 與 search 原封接上去。</figcaption>
+  </figure>
+
+  <div class="tablewrap" tabindex="0" role="region" aria-label="四種分流方案比較">
+    <table>
+      <caption>為什麼選 path-prefix</caption>
+      <thead><tr><th scope="col">方案</th><th scope="col">workers.dev 可行</th><th scope="col">代價</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">Path-prefix（採用）</th><td>可以</td><td>client 的 base URL 要多一段 key</td></tr>
+        <tr><th scope="row">Subdomain 分流</th><td>不行：一支 script 一個固定 hostname</td><td>wildcard 要自家 zone，PoC 無域名</td></tr>
+        <tr><th scope="row">用 header 決定上游</td><td>技術上可以</td><td>等於自己造一個開放代理，否決</td></tr>
+        <tr><th scope="row">每個 API 一支 Worker</th><td>可以</td><td>維護碎片化，違反單一入口</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>resolver 被刻意抽成一層，只認「path-prefix」這一種輸入。將來 v0.2 上自訂域名、改用 hostname 分流時，換的是這一層，業務 code 不用動。</p>
+
+  <div class="danger notice">
+    <p><strong>唯一不能省的一步：fail closed。</strong>沒有 mapping 就 404，<code>ROUTES</code> 解析失敗就 500，永遠不猜一個「預設 upstream」。少了這條，一支好心寫的中轉就會變成任何人都能打你白名單的免費代理。</p>
+  </div>
+</section>
+
+<section id="headers">
+  <h2>標頭規則：穿什麼、剝什麼、改寫什麼</h2>
+  <p>很多人以為 passthrough 就是 <code>fetch(url, request)</code> 一句。實際上行不通：<code>Host</code> 還是 relay 的 hostname，上游會按 Host 判斷而拒；hop-by-hop 標頭也不應該跨兩段連線轉發。所以規則要寫死，而且要測。</p>
+
+  <figure class="diagram" data-anim>
+    <svg viewBox="0 0 920 330" role="img" aria-label="標頭過濾示意：Authorization 與 Content-Type 原樣穿過，host 改寫，六個 hop-by-hop 標頭剝離">
+      <title>標頭過濾</title>
+
+      <text x="36" y="30" class="d-mid" font-size="12" letter-spacing="1">INBOUND HEADERS</text>
+
+      <text x="36" y="76" class="d-ink" font-size="13" font-weight="700">原樣穿過</text>
+      <g class="a-step" style="--d:.1s">
+        <rect x="132" y="52" width="128" height="34" rx="8" fill="#ffffff" stroke="#cfdddf"/>
+        <text x="196" y="74" text-anchor="middle" class="d-ink" font-size="13">Authorization</text>
+      </g>
+      <g class="a-step" style="--d:.25s">
+        <rect x="270" y="52" width="120" height="34" rx="8" fill="#ffffff" stroke="#cfdddf"/>
+        <text x="330" y="74" text-anchor="middle" class="d-ink" font-size="13">Content-Type</text>
+      </g>
+      <g class="a-step" style="--d:.4s">
+        <rect x="400" y="52" width="86" height="34" rx="8" fill="#ffffff" stroke="#cfdddf"/>
+        <text x="443" y="74" text-anchor="middle" class="d-ink" font-size="13">Accept</text>
+      </g>
+
+      <text x="36" y="150" class="d-ink" font-size="13" font-weight="700">改寫或剝離</text>
+      <g class="a-step" style="--d:.55s">
+        <rect x="120" y="126" width="126" height="34" rx="8" fill="#fbfdfd" stroke="#c0842d"/>
+        <text x="183" y="148" text-anchor="middle" class="d-ink" font-size="12.5">host → upstream</text>
+        <line class="a-draw" x1="128" y1="143" x2="238" y2="143" stroke="#c0842d" stroke-width="2" stroke-dasharray="120" style="--d:1.15s"/>
+      </g>
+      <g class="a-step" style="--d:.7s">
+        <rect x="254" y="126" width="96" height="34" rx="8" fill="#fbfdfd" stroke="#c0842d"/>
+        <text x="302" y="148" text-anchor="middle" class="d-ink" font-size="12.5">connection</text>
+        <line class="a-draw" x1="262" y1="143" x2="342" y2="143" stroke="#c0842d" stroke-width="2" stroke-dasharray="120" style="--d:1.25s"/>
+      </g>
+      <g class="a-step" style="--d:.85s">
+        <rect x="358" y="126" width="92" height="34" rx="8" fill="#fbfdfd" stroke="#c0842d"/>
+        <text x="404" y="148" text-anchor="middle" class="d-ink" font-size="12.5">keep-alive</text>
+        <line class="a-draw" x1="366" y1="143" x2="442" y2="143" stroke="#c0842d" stroke-width="2" stroke-dasharray="120" style="--d:1.35s"/>
+      </g>
+      <g class="a-step" style="--d:1s">
+        <rect x="458" y="126" width="142" height="34" rx="8" fill="#fbfdfd" stroke="#c0842d"/>
+        <text x="529" y="148" text-anchor="middle" class="d-ink" font-size="12.5">transfer-encoding</text>
+        <line class="a-draw" x1="466" y1="143" x2="592" y2="143" stroke="#c0842d" stroke-width="2" stroke-dasharray="150" style="--d:1.45s"/>
+      </g>
+      <g class="a-step" style="--d:1.15s">
+        <rect x="608" y="126" width="82" height="34" rx="8" fill="#fbfdfd" stroke="#c0842d"/>
+        <text x="649" y="148" text-anchor="middle" class="d-ink" font-size="12.5">upgrade</text>
+        <line class="a-draw" x1="616" y1="143" x2="682" y2="143" stroke="#c0842d" stroke-width="2" stroke-dasharray="120" style="--d:1.55s"/>
+      </g>
+      <g class="a-step" style="--d:1.3s">
+        <rect x="698" y="126" width="150" height="34" rx="8" fill="#fbfdfd" stroke="#c0842d"/>
+        <text x="773" y="148" text-anchor="middle" class="d-ink" font-size="12">proxy-authorization</text>
+        <line class="a-draw" x1="706" y1="143" x2="840" y2="143" stroke="#c0842d" stroke-width="2" stroke-dasharray="140" style="--d:1.65s"/>
+      </g>
+
+      <g class="a-fade" style="--d:1.8s">
+        <rect x="132" y="196" width="766" height="1" fill="#dce6e7"/>
+        <text x="132" y="236" class="d-mid" font-size="13">穿過的 key 不會進 log、不會進 error body；error 只回 code 同 message，不回 stack，也不回上游內部細節。</text>
+        <text x="132" y="268" class="d-mid" font-size="13">response 的 hop-by-hop 同樣剝，status／headers／body stream 照原樣回；3xx 不跟，Location 原樣交回 client。</text>
+      </g>
+    </svg>
+    <button class="replay" type="button" data-replay>↻ 重播</button>
+    <figcaption>圖三：只有 caller 的 key 與內容型標頭穿過；<code>Host</code> 被改寫，其餘六個 hop-by-hop 標頭在邊界被剝走。</figcaption>
+  </figure>
+
+  <div class="notice">
+    <p><strong>為什麼 Authorization 可以放心穿過：</strong>Worker 全程不讀、不存、不記 <code>Authorization</code>；它只是一個轉手。真正要防的是把它寫進 log —— 所以 T2 的驗收條件是「log grep 不到 Authorization」，而不是「我們沒有存」。</p>
+  </div>
+</section>
+
+<section id="corrections">
+  <h2>八個修正：把技術文件當草稿，不當聖旨</h2>
+  <p>原技術文件方向正確，但逐條落地時有八個位會出事。spec 把每一條寫成「文件原做法 → 問題 → 實際做法」，免得日後有人照舊文件重寫一次。</p>
+
+  <div class="tablewrap" tabindex="0" role="region" aria-label="對原技術文件的八個修正">
+    <table>
+      <caption>C1–C8：實作前必須偏離原文的地方</caption>
+      <thead><tr><th scope="col">#</th><th scope="col">文件原做法</th><th scope="col">問題</th><th scope="col">實際做法</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">C1</th><td>原封不動轉發所有 request headers</td><td>上游多數按 Host 判斷，原 Host 是 relay 的 hostname</td><td>剝走原 Host，改寫成 upstream host</td></tr>
+        <tr><th scope="row">C2</th><td>不處理 hop-by-hop headers</td><td>Connection、Transfer-Encoding 等不應跨兩段連線</td><td>明確剝離八個 hop-by-hop 標頭</td></tr>
+        <tr><th scope="row">C3</th><td><code>redirect: follow</code></td><td>Worker 自己跟 3xx，會收埋 Location，不再 pure</td><td><code>redirect: manual</code>，3xx 原樣交回</td></tr>
+        <tr><th scope="row">C4</th><td>用 subdomain 分流</td><td>workers.dev 每個 script 只有一個固定 hostname</td><td>path-prefix；resolver 抽成可換的一層</td></tr>
+        <tr><th scope="row">C5</th><td>前置要求：自訂域名 + wildcard CNAME</td><td>與 R10（只用 workers.dev）直接衝突</td><td>PoC 不做 DNS，該節留給 v0.2</td></tr>
+        <tr><th scope="row">C6</th><td><code>body: request.body</code> 不分 method</td><td>GET／HEAD 帶 body 不合法</td><td>GET／HEAD 不帶 body，其餘流式轉發</td></tr>
+        <tr><th scope="row">C7</th><td>沒有講 CORS</td><td>瀏覽器直調會撞 preflight 與回應標頭</td><td>不注入 CORS，文件明寫只支援 server-side client</td></tr>
+        <tr><th scope="row">C8</th><td>ROUTES 壞掉回 500（方向對）</td><td>要確保壞配置不會變成開放代理</td><td>parse 失敗即 500，一個 request 都不 forward</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h3>最容易寫錯的兩條</h3>
+  <p>C1 與 C3 之所以排最前，是因為它們在本地測試看起來完全正常。合約測試用假 upstream，只要你把假 upstream 的檢查放鬆，Host 改寫與 redirect 行為就會一起靜靜地錯。</p>
+
+  <details>
+    <summary>展開：C3 為什麼不能用 follow（實作層原因）</summary>
+    <p>Worker 用 <code>redirect: "follow"</code> 時，會由 relay 自己去追上游的 301／302，最後回給 client 的 response 已經沒有 <code>Location</code>，URL 也換成了另一個。對一個「純轉發」的中間人來說，這等於偷偷改寫了上游的語意：client 以為自己拿到原始回應，其實拿到的是 relay 的代打結果。改成 <code>manual</code> 之後，3xx、<code>Location</code>、body 全部原樣交回，要不要跟由 client 自己決定。</p>
+  </details>
+</section>
+
+<section id="probes">
+  <h2>真機探針：證據是 transcript，不是「我覺得 work」</h2>
+  <p>M1 部署完之後，對著真的 workers.dev endpoint 打了七組探針。下面是把當時的觀察原樣收窄成表；完整的 HTTP transcript 在 <code>verification/evidence/NIN-204/probes.txt</code>。</p>
+
+  <div class="tablewrap" tabindex="0" role="region" aria-label="M1 真機探針結果">
+    <table>
+      <caption>2026-11-30 09:13Z · version 0.2.0-m1</caption>
+      <thead><tr><th scope="col">探針</th><th scope="col">觀察</th><th scope="col">判定</th></tr></thead>
+      <tbody>
+        <tr><th scope="row"><code>GET /health</code></th><td>200，<code>{ok:true, version:"0.2.0-m1", keys:["claude","openai","poe"]}</code></td><td>pass</td></tr>
+        <tr><th scope="row"><code>GET /</code></th><td>同一個 health body</td><td>pass：根路徑不會被 relay</td></tr>
+        <tr><th scope="row"><code>GET /nope/v1/models</code></th><td>404 <code>E4040</code>，relay 自己的錯誤回應沒有 CORS 標頭</td><td>pass</td></tr>
+        <tr><th scope="row"><code>GET /openai/v1/models</code>（無 key）</td><td>上游自己的 403 <code>unsupported_country_region_territory</code></td><td>pass：真路由，撞到 vendor 地區限制</td></tr>
+        <tr><th scope="row"><code>POST /claude/v1/messages</code>（無 key）</td><td>上游自己的 403 <code>{"type":"forbidden"}</code></td><td>pass：同上</td></tr>
+        <tr><th scope="row">直接打上游 vs 經 relay（poe）</th><td><code>content-type</code>、<code>server</code>、<code>access-control-*</code> 完全一致</td><td>pass：relay 沒有加任何 CORS</td></tr>
+        <tr><th scope="row"><code>/poe/../x</code></th><td>404 <code>E4040</code>：dot segment 在路由前已被正規化</td><td>pass</td></tr>
+        <tr><th scope="row"><code>/poe/%252e%252e/x</code></th><td>上游自己的 403 HTML（雙重編碼、仍在 poe host）</td><td>pass：沒有逃出 upstream</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="notice">
+    <p><strong>一個容易被誤讀的結果：</strong>OpenAI 同 Anthropic 第一句回 <code>403</code>，不是 <code>401</code>。原因是 PoC 出口在香港，兩家都做地區封鎖 —— 這證明 relay 真的把請求送到對的上游，只是對方先按地理位置拒絕。真正的 <code>401</code> 透傳，用假 upstream 的合約測試補證，不靠「應該會」。</p>
+  </div>
+
+  <p class="small">同一輪還有一條 <code>/poe/%2e%2e/x</code> 因為本地到 workers.dev 的 TLS reset 而失敗，換成雙重編碼版本才通；這個已知網絡問題寫進了限制，不當成 bug 修。</p>
+</section>
+
+<section id="failures">
+  <h2>失敗紀錄：三個真的踩過的坑</h2>
+  <p>這節不是裝飾。和「已支援所有裝置」那類句子相反，這裡記的是哪些假設被真機推翻。</p>
+
+  <ol>
+    <li><strong>Entry 只准 export 一個 default handler。</strong>第一個版本把合約常數放在 entry，順手 named export；本地 19 個合約測試全綠，因為測試直接 import <code>src/worker.js</code>，根本不經 entry。部署時才炸：Cloudflare 回 <code>Incorrect type for map entry 'VERSION'</code>。修法是把常數搬去 <code>src/contract.js</code>，entry 只留 <code>export default</code>。</li>
+    <li><strong>Script 名跟 repo 名不一致。</strong>第一次部署用了 repo 資料夾名的拼法，建出另一支 script，即刻刪；正式名按 OD4 定為 <code>api-relay</code>。repo 名 <code>api-rely</code> 的錯字仍未改，改名等 GitHub CLI 用對帳號登入再處理。</li>
+    <li><strong>本機到 workers.dev 不穩。</strong>同一條路徑一次 TLS reset、一次正常回答。結論不是「加 retry」，而是把 E2E 搬去 GitHub runner 出口，本機只做 <code>wrangler dev</code>；文件也照實寫明。</li>
+  </ol>
+
+  <div class="tablewrap" tabindex="0" role="region" aria-label="里程碑與狀態">
+    <table>
+      <caption>里程碑狀態（截至 2026-12-01）</caption>
+      <thead><tr><th scope="col">里程碑</th><th scope="col">內容</th><th scope="col">狀態</th></tr></thead>
+      <tbody>
+        <tr><th scope="row">M0</th><td>repo 骨架、合約測試、CI 閘、spec／ADR 鏡像、docs parity</td><td>完成：CI run 綠，7 en／7 zh-hk 對齊</td></tr>
+        <tr><th scope="row">M1</th><td>真 passthrough、header 規則、health、錯誤合約、19 個合約測試</td><td>完成：手動部署，真機探針 pass</td></tr>
+        <tr><th scope="row">M2</th><td>CI deploy（scoped token）、runner E2E、endpoint 寫回部署紀錄</td><td>未開始：目前部署用的是 dashboard OAuth session</td></tr>
+        <tr><th scope="row">M3</th><td>安全審計、abuse drill、對抗式 review、公開 repo 審查</td><td>未開始：威脅模型只是 baseline，未有 finding</td></tr>
+        <tr><th scope="row">M4</th><td>雙語文件四件套定稿</td><td>進行中：內容已對齊 M1，未做最終統稿</td></tr>
+        <tr><th scope="row">M5</th><td>Agent Skill、verify skill、feature map、最終 E2E</td><td>未開始：skill 骨架已存在，未實作化</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p class="small">誠實標記：以上「完成」指有可重跑證據（<code>check.txt</code>、<code>probes.txt</code>、<code>isolation.txt</code>），不是「編譯過」。瀏覽器層的操作測試未做。</p>
+</section>
+
+<section id="security">
+  <h2>安全：真正要防的是「以為自己寫了 proxy」</h2>
+  <p>relay 不存 key，所以洩漏面不在儲存，而在 log、error body 同配置。威脅模型十條，最高危的三條都繞住同一件事：<strong>不要讓一個錯誤的配置，把中轉變成任何人都能用的代理。</strong></p>
+
+  <ul>
+    <li><strong>T10 配置錯變開放代理（高）：</strong>沒有預設 upstream；<code>ROUTES</code> 解析失敗即 500；未知 key 一律 404。三條合約測試專門守這個。</li>
+    <li><strong>T5 upstream 被配成 http 或內網（高）：</strong>upstream 只准裸 https hostname；http scheme、IP、<code>localhost</code>、<code>.internal</code> 之類副檔名在 config 驗證階段就拒。</li>
+    <li><strong>T2 key 經 log／error 洩漏（高）：</strong>不記錄 <code>Authorization</code>、不記錄完整 header；error 只回 code 同 message，不回 stack、不回上游細節。驗收方式是 grep log。</li>
+  </ul>
+
+  <details>
+    <summary>展開：完整 T1–T10 威脅模型</summary>
+    <div class="tablewrap" tabindex="0" role="region" aria-label="T1 至 T10 威脅模型">
+      <table>
+        <caption>v0.1 baseline，finding 於 M3 逐條派 ID</caption>
+        <thead><tr><th scope="col">ID</th><th scope="col">威脅</th><th scope="col">影響</th><th scope="col">控制</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">T1</th><td>relay URL 外流，被當免費代理</td><td>中</td><td>upstream 仍要 caller 自己的 key；只認白名單</td></tr>
+          <tr><th scope="row">T2</th><td>key 經 log／error／response 洩漏</td><td>高</td><td>不記 Authorization；error 不帶 header</td></tr>
+          <tr><th scope="row">T3</th><td>ROUTES 映射表外流</td><td>低–中</td><td>表內只有公開 hostname；production 表走 CI secret</td></tr>
+          <tr><th scope="row">T4</th><td>Path 穿越／request smuggling</td><td>中</td><td>用 URL parser，不用字串拼接；剝 hop-by-hop</td></tr>
+          <tr><th scope="row">T5</th><td>upstream 配成 http 或內網</td><td>高</td><td>只准 https 公網 host；拒 IP／private range</td></tr>
+          <tr><th scope="row">T6</th><td>供應鏈</td><td>中</td><td>零 runtime 依賴、lockfile、npm audit 閘</td></tr>
+          <tr><th scope="row">T7</th><td>repo 將來轉公開洩秘密</td><td>高</td><td>無 token／無內網 endpoint／無 PII；.dev.vars gitignore</td></tr>
+          <tr><th scope="row">T8</th><td>Response header 注入／CORS 誤用</td><td>低</td><td>不加 CORS；response 原樣</td></tr>
+          <tr><th scope="row">T9</th><td>配額被打爆</td><td>中</td><td>PoC 接受；v0.2 rate limit + kill switch</td></tr>
+          <tr><th scope="row">T10</th><td>配置錯誤變開放代理</td><td>高</td><td>fail closed；無預設 upstream</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </details>
+
+  <div class="danger notice">
+    <p><strong>PoC 明確接受、但沒有修的三件事：</strong>relay 層沒有 auth；被知道 URL 就會消耗白名單上游的配額；<code>RELAY_ENABLED=false</code> 的 kill switch 只設計未接線。三件都寫在文件裡，並有到期要處理的里程碑，不當成「已支援」。</p>
+  </div>
+</section>
+
+<section id="run">
+  <h2>自己跑一次：三條命令加兩條探針</h2>
+  <p>repo 只有一個 devDependency（<code>wrangler</code>），沒有框架、沒有 ORM、沒有狀態綁定。跟住跑就見到同一組結果。</p>
+
+  <div class="snippet">
+    <div class="codebar"><span>Command · 本地檢查</span><button type="button" data-copy="code-local">複製</button></div>
+    <pre id="code-local"><code>npm ci
+npm run check          # 19 個合約測試 + docs parity（7 en / 7 zh-hk）
+npm run dev            # wrangler dev，預設 http://127.0.0.1:8787</code></pre>
+  </div>
+
+  <p>本地 <code>ROUTES</code> 放在 <code>.dev.vars</code>（已 gitignore），不要寫入 <code>wrangler.toml</code> 的公開範例值；endpoint 本身永遠不出現在 source。</p>
+
+  <div class="snippet">
+    <div class="codebar"><span>Command · 部署後探針</span><button type="button" data-copy="code-probe">複製</button></div>
+    <pre id="code-probe"><code>curl -s https://&lt;relayEndpoint&gt;/health
+curl -si https://&lt;relayEndpoint&gt;/nope/v1/models      # 期望 404 E4040
+curl -si https://&lt;relayEndpoint&gt;/poe/v1/models \
+  -H "Authorization: Bearer $POE_KEY"                # 期望上游自己嘅回應</code></pre>
+  </div>
+
+  <div class="notice">
+    <p><strong>看哪一個結果：</strong>第一條確認 relay 生不生、key 名單對不對；第二條確認 fail closed 還在；第三條確認 header 真的穿到上游。三條都過，才叫「路由正確」，而不是「deploy 成功」。</p>
+  </div>
+</section>
+
+<section id="checklist">
+  <h2>發布前清單</h2>
+  <ul class="checklist">
+    <li>Hero 說清楚讀者、痛點與短結論；「使用場景與挑戰」在閱讀路線之前。</li>
+    <li>全文一個 h1，h2／h3 按層級；每張卡片只回答一個問題。</li>
+    <li>八個修正與威脅模型都標明「文件原做法 vs 實際做法」，不把建議寫成既成事實。</li>
+    <li>真機探針與合約測試分開講；未跑的瀏覽器測試、未做的 M3 審計如實標記。</li>
+    <li>正文 CSS／JS 自包含，無遠端字體、無 CDN、無追蹤；同目錄另有 1200×630 <code>og-card.png</code>。</li>
+    <li>三個動畫圖解：捲入視口播一次、停在完成態、右下角可重播；reduced-motion 與無 JS 時仍是完整靜圖。</li>
+    <li>長表與程式碼只在自身容器橫捲；手機 650px 轉單欄；列印有白底深字版本。</li>
+    <li>endpoint、帳號 ID、token 一律不出現在正文、截圖與 metadata。</li>
+  </ul>
+</section>
+
+<section id="sources" class="sources">
+  <h2>依據與適用範圍</h2>
+  <p>本文明確區分三種內容：<strong>已驗證</strong>（有 transcript 或測試輸出）、<strong>設計決定</strong>（spec／ADR 寫明理由）、<strong>未做</strong>（M2 之後的里程碑）。查證日期 2026-12-01。</p>
+  <ul>
+    <li>Approved spec v0.1（2026-11-28）—— <code>docs/zh-hk/spec/spec.md</code> §3–§9；路由、header 規則、錯誤碼、威脅模型的唯一 source of truth。</li>
+    <li>ADR-0001：Hosting 採用 Workers + workers.dev —— 四個否決方案與隔離理由。</li>
+    <li>M1 證據：<code>verification/evidence/NIN-204/</code> —— <code>check.txt</code>（19 個合約測試）、<code>probes.txt</code>（真機 transcript）、<code>isolation.txt</code>（舊 Worker 時間戳未變）。</li>
+    <li>M0 證據：<code>verification/evidence/NIN-203/</code> —— CI 綠 run 與 docs parity 報告。</li>
+  </ul>
+  <p class="small">本文發布於 GitHub Pages；canonical、og:url、og:image 與 twitter:image 全部指向最終絕對 HTTPS，頁面與 PNG 以 HTTP 200、content-type 與 bytes match 驗證。動畫只用內聯 SVG 加 CSS，沒有外部動畫庫。</p>
+
+  <div class="closing">
+    <p><strong>「純」不是口號，是每一層都可以刪的功能。</strong>一支 Worker 只做三件事：查表、換 host、原樣回傳。其餘全部留給下一個 ADR。</p>
+  </div>
+</section>
+</main>
+
+<footer>獨立筆記 · 2026-12-01 · 依據 api-relay Approved spec 與 M0／M1 證據；未測項目如實標示</footer>
+
+<p id="copy-status" class="sr-only" role="status" aria-live="polite"></p>
+
+<script>
+(function () {
+  document.documentElement.classList.add("js");
+
+  var figures = Array.prototype.slice.call(document.querySelectorAll("figure.diagram"));
+  var reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+  figures.forEach(function (fig) {
+    var btn = fig.querySelector("[data-replay]");
+    if (!btn) return;
+    btn.addEventListener("click", function () {
+      fig.classList.remove("play");
+      void fig.offsetWidth;
+      fig.classList.add("play");
+    });
+  });
+
+  if (reduce || !("IntersectionObserver" in window)) {
+    figures.forEach(function (fig) { fig.classList.add("play"); });
+  } else {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("play");
+          io.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.3 });
+    figures.forEach(function (fig) { io.observe(fig); });
+  }
+
+  var status = document.getElementById("copy-status");
+
+  document.querySelectorAll("[data-copy]").forEach(function (button) {
+    button.addEventListener("click", async function () {
+      var target = document.getElementById(button.dataset.copy);
+      if (!target) return;
+      var text = target.textContent;
+      var ok = false;
+      try {
+        if (navigator.clipboard && window.isSecureContext) {
+          await navigator.clipboard.writeText(text);
+          ok = true;
+        }
+      } catch (error) {}
+      if (!ok) {
+        var area = document.createElement("textarea");
+        area.value = text;
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.focus();
+        area.select();
+        try { ok = document.execCommand("copy"); } catch (error) {}
+        area.remove();
+        button.focus();
+      }
+      button.textContent = ok ? "已複製" : "請手動選取複製";
+      if (status) {
+        status.textContent = ok
+          ? "內容已複製到剪貼簿。"
+          : "瀏覽器未允許複製，請選取程式碼區內容手動複製。";
+      }
+      window.setTimeout(function () { button.textContent = "複製"; }, 2500);
+    });
+  });
+})();
+</script>
+</body>
+</html>
